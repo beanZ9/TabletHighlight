@@ -51,7 +51,7 @@ public class GeneralSettings
     public RangeNode<int> MinRitualMaps { get; set; } = new RangeNode<int>(5, 5, 10);
 
     [Menu("Minimum boss maps in range")]
-    public RangeNode<int> MinBossMaps { get; set; } = new RangeNode<int>(5, 5, 10);
+    public RangeNode<int> MinBossMaps { get; set; } = new RangeNode<int>(1, 1, 10);
 
     [Menu("Custom mod group 1", "List of mods to highlight, separated with ','.\nLocate them by alt-clicking on item and hovering over affix tier ('U') on the right")]
     public TextNode CustomModGroup1 { get; set; } = new TextNode("");
