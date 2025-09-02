@@ -27,13 +27,13 @@ public class GeneralSettings
     public ToggleNode Enable { get; set; } = new ToggleNode(false);
 
     [Menu("Minimum increased item rarity")]
-    public RangeNode<int> MinRarity { get; set; } = new RangeNode<int>(10, 10, 20);
+    public RangeNode<int> MinRarity { get; set; } = new RangeNode<int>(1, 1, 20);
 
     [Menu("Minimum increased item quantity")]
-    public RangeNode<int> MinQuantity { get; set; } = new RangeNode<int>(10, 10, 20);
+    public RangeNode<int> MinQuantity { get; set; } = new RangeNode<int>(1, 1, 20);
 
     [Menu("Minimum increased map quantity")]
-    public RangeNode<int> MinMapQuantity { get; set; } = new RangeNode<int>(10, 10, 20);
+    public RangeNode<int> MinMapQuantity { get; set; } = new RangeNode<int>(1, 1, 20);
 
     [Menu("Minimum irradiated maps in range")]
     public RangeNode<int> MinIrradiatedMaps { get; set; } = new RangeNode<int>(5, 5, 10);
