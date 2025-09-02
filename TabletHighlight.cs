@@ -27,150 +27,159 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
         return base.Initialise();
     }
 
-    public override void Render()
-    {
+    public override void Tick() {
+        
+    }
+
+    public override void Render() {
         // Run if inventory panel is opened
-        if (InGameState.IngameUi.InventoryPanel.IsVisible) {
+        if (!InGameState.IngameUi.InventoryPanel.IsVisible) {
+            return;
+        }
+        
         tablets.Clear();
 
         var stashPanel = InGameState.IngameUi.StashElement;
         var stashPanelGuild = InGameState.IngameUi.GuildStashElement;
 
-        bool isQuadTab = false;
-            // Add stash items
-            if (stashPanel.IsVisible && stashPanel.VisibleStash != null) {
-                if (stashPanel.VisibleStash.VisibleInventoryItems == null) {
-                    return;
-                }
-                if (stashPanel.VisibleStash.TotalBoxesInInventoryRow == 24) {
-                    isQuadTab = true;
-                }
-                foreach (var item in stashPanel.VisibleStash.VisibleInventoryItems) {
-                    TryAddTablet(item, tablets);
-                }
-            }
-            else if (stashPanelGuild.IsVisible && stashPanelGuild != null) {
-                if (stashPanelGuild.VisibleStash.TotalBoxesInInventoryRow == 24) {
-                    isQuadTab = true;
-                }
-                foreach (var item in stashPanelGuild.VisibleStash.VisibleInventoryItems) {
-                    TryAddTablet(item, tablets);
-                }
-            } 
+        var hoveredItem = GameController.IngameState.UIHover is { Address: not 0, Entity.IsValid: true } hover ? hover : null;
 
-            // Add inventory items
-            var inventoryItems = GameController.IngameState.ServerData.PlayerInventories[0].Inventory.InventorySlotItems;
-            foreach (var item in inventoryItems) {
+        bool isQuadTab = false;
+        // Add stash items
+        if (stashPanel.IsVisible && stashPanel.VisibleStash != null) {
+            if (stashPanel.VisibleStash.VisibleInventoryItems == null) {
+                return;
+            }
+            if (stashPanel.VisibleStash.TotalBoxesInInventoryRow == 24) {
+                isQuadTab = true;
+            }
+            foreach (var item in stashPanel.VisibleStash.VisibleInventoryItems) {
                 TryAddTablet(item, tablets);
             }
+        }
+        else if (stashPanelGuild.IsVisible && stashPanelGuild != null) {
+            if (stashPanelGuild.VisibleStash.TotalBoxesInInventoryRow == 24) {
+                isQuadTab = true;
+            }
+            foreach (var item in stashPanelGuild.VisibleStash.VisibleInventoryItems) {
+                TryAddTablet(item, tablets);
+            }
+        } 
 
-            foreach (var tablet in tablets) {
-                var itemMods = tablet.mods;
-                var bbox = tablet.rect;
+        // Add inventory items
+        var inventoryItems = GameController.IngameState.ServerData.PlayerInventories[0].Inventory.InventorySlotItems;
+        foreach (var item in inventoryItems) {
+            TryAddTablet(item, tablets);
+        }
 
-                int iiq = 0;
-                int iir = 0;
-                int imq = 0;
-                int affectedMaps = 0;
+        foreach (var tablet in tablets) {
+            if (hoveredItem != null && hoveredItem.Tooltip.GetClientRectCache.Intersects(tablet.rect)) {
+                continue;
+            }
+            var itemMods = tablet.mods;
+            var bbox = tablet.rect;
 
-                foreach (var customGroup in CustomModGroups) {
-                    customGroup.Matched = false;
+            int iiq = 0;
+            int iir = 0;
+            int imq = 0;
+            int affectedMaps = 0;
+
+            foreach (var customGroup in CustomModGroups) {
+                customGroup.Matched = false;
+            }
+
+            // Iterate through the mods
+            foreach (var mod in itemMods.ItemMods) {
+                // Find mods
+                switch (mod.Name) {
+                    case "TowerDroppedItemRarityIncrease":
+                        iir += mod.Values[0];
+                        break;
+                    case "TowerDroppedItemQuantityIncrease":
+                        iiq += mod.Values[0];
+                        break;
+                    case "TowerMapDroppedMapsIncrease":
+                        imq += mod.Values[0];
+                        break;
+                    case "TowerAddIrradiatedToMapsImplicit":
+                        affectedMaps += mod.Values[0];
+                        break;
+                    case "TowerAddBreachToMapsImplicit":
+                        affectedMaps += mod.Values[0];
+                        break;
+                    case "TowerAddDeliriumToMapsImplicit":
+                        affectedMaps += mod.Values[0];
+                        break;
+                    case "TowerAddRitualToMapsImplicit":
+                        affectedMaps += mod.Values[0];
+                        break;
+                    case "TowerAddExpeditionToMapsImplicit":
+                        affectedMaps += mod.Values[0];
+                        break;
+                    case "TowerAddMapBossesToMapsImplicit":
+                        affectedMaps += mod.Values[0];
+                        break;
                 }
 
-                // Iterate through the mods
-                foreach (var mod in itemMods.ItemMods) {
-                    // Find mods
-                    switch (mod.Name) {
-                        case "TowerDroppedItemRarityIncrease":
-                            iir += mod.Values[0];
-                            break;
-                        case "TowerDroppedItemQuantityIncrease":
-                            iiq += mod.Values[0];
-                            break;
-                        case "TowerMapDroppedMapsIncrease":
-                            imq += mod.Values[0];
-                            break;
-                        case "TowerAddIrradiatedToMapsImplicit":
-                            affectedMaps += mod.Values[0];
-                            break;
-                        case "TowerAddBreachToMapsImplicit":
-                            affectedMaps += mod.Values[0];
-                            break;
-                        case "TowerAddDeliriumToMapsImplicit":
-                            affectedMaps += mod.Values[0];
-                            break;
-                        case "TowerAddRitualToMapsImplicit":
-                            affectedMaps += mod.Values[0];
-                            break;
-                        case "TowerAddExpeditionToMapsImplicit":
-                            affectedMaps += mod.Values[0];
-                            break;
-                        case "TowerAddMapBossesToMapsImplicit":
-                            affectedMaps += mod.Values[0];
-                            break;
-                    }
-
-                    foreach (var customGroup in CustomModGroups) {
-                        if (customGroup != null && customGroup.Mods.Count > 0) {
-                            foreach (var customMod in customGroup.Mods) {
-                                if (mod.DisplayName.Contains(customMod, StringComparison.OrdinalIgnoreCase)) {
-                                    customGroup.Matched = true;
-                                    break;
-                                }
+                foreach (var customGroup in CustomModGroups) {
+                    if (customGroup != null && customGroup.Mods.Count > 0) {
+                        foreach (var customMod in customGroup.Mods) {
+                            if (mod.DisplayName.Contains(customMod, StringComparison.OrdinalIgnoreCase)) {
+                                customGroup.Matched = true;
+                                break;
                             }
                         }
                     }
                 }
-                // Drawing stats text
-                if (tablet.location == ItemLocation.Inventory || (tablet.location == ItemLocation.Stash && !isQuadTab)) {
+            }
+            // Drawing stats text
+            if (tablet.location == ItemLocation.Inventory || (tablet.location == ItemLocation.Stash && !isQuadTab)) {
 
-                    // Stats
-                    // SetTextScale doesn't scale well we need to change origin point or add x:y placement modifications depending on scale
-                    using (Graphics.SetTextScale(Settings.Graphics.FontSize.ModsFontSizeMultiplier)) {
-                        Graphics.DrawText(iir.ToString(), new Vector2(bbox.Left + 5, bbox.Top + 4), ExileCore2.Shared.Enums.FontAlign.Left);
-                        Graphics.DrawText(iiq.ToString(), new Vector2(bbox.Left + 5, bbox.Top + 6 + (10 * Settings.Graphics.FontSize.ModsFontSizeMultiplier)), ExileCore2.Shared.Enums.FontAlign.Left);
-                        Graphics.DrawText(imq.ToString(), new Vector2(bbox.Left + 5, bbox.Bottom - 4 - (15 * Settings.Graphics.FontSize.AffectedMapsFontSizeMultiplier)), ExileCore2.Shared.Enums.FontAlign.Left);
-                    }
-
-                    // number of maps affected
-                    // SetTextScale doesn't scale well we need to change origin point or add x:y placement modifications depending on scale
-                    using (Graphics.SetTextScale(Settings.Graphics.FontSize.AffectedMapsFontSizeMultiplier)) {
-                        Graphics.DrawText(affectedMaps.ToString(), new Vector2(bbox.Right - 5, bbox.Top + 4), ExileCore2.Shared.Enums.FontAlign.Right);
-                    }
+                // Stats
+                // SetTextScale doesn't scale well we need to change origin point or add x:y placement modifications depending on scale
+                using (Graphics.SetTextScale(Settings.Graphics.FontSize.ModsFontSizeMultiplier)) {
+                    Graphics.DrawText(iir.ToString(), new Vector2(bbox.Left + 5, bbox.Top + 4), ExileCore2.Shared.Enums.FontAlign.Left);
+                    Graphics.DrawText(iiq.ToString(), new Vector2(bbox.Left + 5, bbox.Top + 6 + (10 * Settings.Graphics.FontSize.ModsFontSizeMultiplier)), ExileCore2.Shared.Enums.FontAlign.Left);
+                    Graphics.DrawText(imq.ToString(), new Vector2(bbox.Left + 5, bbox.Bottom - 4 - (15 * Settings.Graphics.FontSize.AffectedMapsFontSizeMultiplier)), ExileCore2.Shared.Enums.FontAlign.Left);
                 }
 
-                // Check if min affected maps is met
-                if (tablet.baseComponent.Name == TabletType.Irradiated && affectedMaps < Settings.General.MinIrradiatedMaps) {
-                    continue;
-                } else if (tablet.baseComponent.Name == TabletType.Breach && affectedMaps < Settings.General.MinBreachMaps) {
-                    continue;
-                } else if (tablet.baseComponent.Name == TabletType.Delirium && affectedMaps < Settings.General.MinDeliriumMaps) {
-                    continue;
-                } else if (tablet.baseComponent.Name == TabletType.Ritual && affectedMaps < Settings.General.MinRitualMaps) {
-                    continue;
-                } else if (tablet.baseComponent.Name == TabletType.Expedition && affectedMaps < Settings.General.MinExpeditionMaps) {
-                    continue;
-                } else if (tablet.baseComponent.Name == TabletType.Boss && affectedMaps < Settings.General.MinBossMaps) {
-                    continue;
-                }
-
-                // Drawing highlight
-                if (iiq >= Settings.General.MinQuantity) {
-                    DrawHighlight(bbox, Settings.Graphics.QuantityHighlightColor);
-                } else if (iir >= Settings.General.MinRarity) {
-                    DrawHighlight(bbox, Settings.Graphics.RarityHighlightColor);
-                } else if (imq >= Settings.General.MinMapQuantity) {
-                    DrawHighlight(bbox, Settings.Graphics.MapQuantityHighlightColor);
-                } else if (CustomModGroups[0].Matched) {
-                    DrawHighlight(bbox, Settings.Graphics.CustomGroup1HighlightColor);
-                } else if (CustomModGroups[1].Matched) {
-                    DrawHighlight(bbox, Settings.Graphics.CustomGroup2HighlightColor);
-                } else if (CustomModGroups[2].Matched) {
-                    DrawHighlight(bbox, Settings.Graphics.CustomGroup3HighlightColor);
+                // number of maps affected
+                // SetTextScale doesn't scale well we need to change origin point or add x:y placement modifications depending on scale
+                using (Graphics.SetTextScale(Settings.Graphics.FontSize.AffectedMapsFontSizeMultiplier)) {
+                    Graphics.DrawText(affectedMaps.ToString(), new Vector2(bbox.Right - 5, bbox.Top + 4), ExileCore2.Shared.Enums.FontAlign.Right);
                 }
             }
+
+            // Check if min affected maps is met
+            if (tablet.baseComponent.Name == TabletType.Irradiated && affectedMaps < Settings.General.MinIrradiatedMaps) {
+                continue;
+            } else if (tablet.baseComponent.Name == TabletType.Breach && affectedMaps < Settings.General.MinBreachMaps) {
+                continue;
+            } else if (tablet.baseComponent.Name == TabletType.Delirium && affectedMaps < Settings.General.MinDeliriumMaps) {
+                continue;
+            } else if (tablet.baseComponent.Name == TabletType.Ritual && affectedMaps < Settings.General.MinRitualMaps) {
+                continue;
+            } else if (tablet.baseComponent.Name == TabletType.Expedition && affectedMaps < Settings.General.MinExpeditionMaps) {
+                continue;
+            } else if (tablet.baseComponent.Name == TabletType.Boss && affectedMaps < Settings.General.MinBossMaps) {
+                continue;
+            }
+
+            // Drawing highlight
+            if (iiq >= Settings.General.MinQuantity) {
+                DrawHighlight(bbox, Settings.Graphics.QuantityHighlightColor);
+            } else if (iir >= Settings.General.MinRarity) {
+                DrawHighlight(bbox, Settings.Graphics.RarityHighlightColor);
+            } else if (imq >= Settings.General.MinMapQuantity) {
+                DrawHighlight(bbox, Settings.Graphics.MapQuantityHighlightColor);
+            } else if (CustomModGroups[0].Matched) {
+                DrawHighlight(bbox, Settings.Graphics.CustomGroup1HighlightColor);
+            } else if (CustomModGroups[1].Matched) {
+                DrawHighlight(bbox, Settings.Graphics.CustomGroup2HighlightColor);
+            } else if (CustomModGroups[2].Matched) {
+                DrawHighlight(bbox, Settings.Graphics.CustomGroup3HighlightColor);
+            }
         }
-        
     }
 
     private static void TryAddTablet(ServerInventory.InventSlotItem item, IList<TabletItem> targetList) {
