@@ -26,6 +26,9 @@ public class GeneralSettings
     //Mandatory setting to allow enabling/disabling your plugin
     public ToggleNode Enable { get; set; } = new ToggleNode(false);
 
+    [Menu("Draw a highlight over tablets with open affixes")]
+    public ToggleNode HighlightCraftable { get; set; } = new ToggleNode(true);
+
     [Menu("Minimum increased item rarity")]
     public RangeNode<int> MinRarity { get; set; } = new RangeNode<int>(1, 1, 20);
 
@@ -64,7 +67,6 @@ public class GeneralSettings
 
     [JsonIgnore]
     public ButtonNode ReloadCustomModGroups { get; set; } = new ButtonNode();
-
 }
 
 [Submenu(CollapsedByDefault = false)]
@@ -87,6 +89,8 @@ public class GraphicSettings {
 
     [Menu("Custom group 3 highlight color", "Highlight color for tablets matching one of the mods defined in custom group 3")]
     public ColorNode CustomGroup3HighlightColor { get; set; } = new ColorNode(Color.Pink);
+    [Menu("Craftable highlight color", "Highlight color for tablets with an open affix")]
+    public ColorNode CraftHighlightColor { get; set; } = new ColorNode(Color.FromArgb(128, Color.White));
 
     //HIGHLIGHT SETTINGS
     [Menu("Highlight Style", "1 = Border; 2 = Filled box/dot")]
@@ -96,7 +100,16 @@ public class GraphicSettings {
     public RangeNode<int> BorderThickness { get; set; } = new RangeNode<int>(3, 1, 5);
 
     [Menu("Box Highlight Rounding", "Rounding of the box for highlighted tablets")]
-    public RangeNode<int> BannedBoxRounding { get; set; } = new RangeNode<int>(55, 1, 60);
+    public RangeNode<int> BannedBoxRounding { get; set; } = new RangeNode<int>(55, 0, 60);
+
+    [Menu("Craft Highlight Style", "1 = Border; 2 = Filled box/dot")]
+    public RangeNode<int> CraftHighlightStyle { get; set; } = new RangeNode<int>(2, 1, 2);
+
+    [Menu("Craft Border Highlight Thickness", "Thickness of the border for craftable tablets")]
+    public RangeNode<int> CraftBorderThickness { get; set; } = new RangeNode<int>(3, 1, 5);
+
+    [Menu("Craft Box Highlight Rounding", "Rounding of the box for craftable tablets")]
+    public RangeNode<int> CraftBannedBoxRounding { get; set; } = new RangeNode<int>(0, 0, 60);
 
     [Menu("Font Size Settings")]
     public FontSizeSettings FontSize { get; set; } = new FontSizeSettings();

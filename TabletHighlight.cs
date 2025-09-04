@@ -181,6 +181,12 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
             } else if (CustomModGroups[2].Matched) {
                 DrawHighlight(bbox, Settings.Graphics.CustomGroup3HighlightColor);
             }
+
+            if (Settings.General.HighlightCraftable) {
+                if (tablet.mods.ExplicitMods.Count < 2 && tablet.mods.ItemRarity != ExileCore2.Shared.Enums.ItemRarity.Unique) {
+                    DrawCraftableHighlight(bbox, Settings.Graphics.CraftHighlightColor);
+                }
+            }
         }
     }
 
@@ -245,6 +251,16 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
                 break;
             case 2:
                 DrawBoxHighlight(rect, color, Settings.Graphics.BannedBoxRounding.Value);
+                break;
+        }
+    }
+    private void DrawCraftableHighlight(RectangleF rect, Color color) {
+        switch (Settings.Graphics.CraftHighlightStyle) {
+            case 1:
+                DrawBorderHighlight(rect, color, Settings.Graphics.CraftBorderThickness);
+                break;
+            case 2:
+                DrawBoxHighlight(rect, color, Settings.Graphics.CraftBannedBoxRounding.Value);
                 break;
         }
     }
