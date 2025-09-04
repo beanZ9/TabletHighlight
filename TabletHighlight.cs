@@ -42,7 +42,7 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
         var stashPanel = InGameState.IngameUi.StashElement;
         var stashPanelGuild = InGameState.IngameUi.GuildStashElement;
 
-        var hoveredItem = GameController.IngameState.UIHover is { Address: not 0, Entity.IsValid: true } hover ? hover : null;
+        var hoveredItemTooltip = GameController.IngameState.UIHoverElement.Tooltip is { Address: not 0, IsValid: true } hover ? hover : null;
 
         bool isQuadTab = false;
         // Add stash items
@@ -73,8 +73,10 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
         }
 
         foreach (var tablet in tablets) {
-            if (hoveredItem != null && hoveredItem.Tooltip.GetClientRectCache.Intersects(tablet.rect)) {
-                continue;
+            if (hoveredItemTooltip != null) {
+                var tooltip = hoveredItemTooltip.GetClientRectCache;
+                tooltip.Inflate(-10, -10);
+                if (tooltip.Intersects(tablet.rect)) continue;
             }
             var itemMods = tablet.mods;
             var bbox = tablet.rect;
