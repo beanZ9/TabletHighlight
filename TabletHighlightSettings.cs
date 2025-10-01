@@ -26,35 +26,33 @@ public class GeneralSettings
     //Mandatory setting to allow enabling/disabling your plugin
     public ToggleNode Enable { get; set; } = new ToggleNode(false);
 
-    [Menu("Draw a highlight over tablets with open affixes")]
-    public ToggleNode HighlightCraftable { get; set; } = new ToggleNode(true);
 
     [Menu("Minimum increased item rarity")]
-    public RangeNode<int> MinRarity { get; set; } = new RangeNode<int>(1, 1, 20);
+    public RangeNode<int> MinRarity { get; set; } = new RangeNode<int>(25, 10, 30);
 
     [Menu("Minimum increased item quantity")]
-    public RangeNode<int> MinQuantity { get; set; } = new RangeNode<int>(1, 1, 20);
+    public RangeNode<int> MinQuantity { get; set; } = new RangeNode<int>(8, 4, 10);
 
     [Menu("Minimum increased map quantity")]
-    public RangeNode<int> MinMapQuantity { get; set; } = new RangeNode<int>(1, 1, 20);
+    public RangeNode<int> MinMapQuantity { get; set; } = new RangeNode<int>(50, 20, 50);
 
     [Menu("Minimum irradiated maps in range")]
-    public RangeNode<int> MinIrradiatedMaps { get; set; } = new RangeNode<int>(5, 5, 10);
+    public RangeNode<int> MinIrradiatedMaps { get; set; } = new RangeNode<int>(12, 12, 18);
 
     [Menu("Minimum breach maps in range")]
-    public RangeNode<int> MinBreachMaps { get; set; } = new RangeNode<int>(5, 5, 10);
+    public RangeNode<int> MinBreachMaps { get; set; } = new RangeNode<int>(12, 12, 18);
 
     [Menu("Minimum delirium maps in range")]
-    public RangeNode<int> MinDeliriumMaps { get; set; } = new RangeNode<int>(5, 5, 10);
+    public RangeNode<int> MinDeliriumMaps { get; set; } = new RangeNode<int>(12, 12, 18);
 
     [Menu("Minimum expedition maps in range")]
-    public RangeNode<int> MinExpeditionMaps { get; set; } = new RangeNode<int>(5, 5, 10);
+    public RangeNode<int> MinExpeditionMaps { get; set; } = new RangeNode<int>(12, 12, 18);
 
     [Menu("Minimum ritual maps in range")]
-    public RangeNode<int> MinRitualMaps { get; set; } = new RangeNode<int>(5, 5, 10);
+    public RangeNode<int> MinRitualMaps { get; set; } = new RangeNode<int>(12, 12, 18);
 
     [Menu("Minimum boss maps in range")]
-    public RangeNode<int> MinBossMaps { get; set; } = new RangeNode<int>(1, 1, 10);
+    public RangeNode<int> MinBossMaps { get; set; } = new RangeNode<int>(2, 2, 4);
 
     [Menu("Custom mod group 1", "List of mods to highlight, separated with ','.\nLocate them by alt-clicking on item and hovering over affix tier ('U') on the right")]
     public TextNode CustomModGroup1 { get; set; } = new TextNode("");
@@ -67,6 +65,9 @@ public class GeneralSettings
 
     [JsonIgnore]
     public ButtonNode ReloadCustomModGroups { get; set; } = new ButtonNode();
+
+    [Menu("Highlight craftable tablets", "Draw a highlight over tablets with open affixes")]
+    public ToggleNode HighlightCraftable { get; set; } = new ToggleNode(true);
 }
 
 [Submenu(CollapsedByDefault = false)]
