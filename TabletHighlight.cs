@@ -278,6 +278,7 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
 
     private void DrawBoxHighlight(RectangleF rect, Color color, int rounding)
     {
+        rounding = _isQuadTab ? rounding / 2 : rounding;
         int innerX = (int)rect.X + 1 + (int)(0.5 * rounding);
         int innerY = (int)rect.Y + 1 + (int)(0.5 * rounding);
         int innerWidth = (int)rect.Width - 1 - rounding;
