@@ -11,66 +11,220 @@ using ExileCore2.Shared.Nodes;
 using ExileCore2.PoEMemory.Elements.InventoryElements;
 using Microsoft.VisualBasic.Logging;
 using System.Diagnostics.Eventing.Reader;
+using ExileCore2.Shared;
+using System.Threading.Tasks;
 
 
 namespace TabletHighlight;
 
 public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
-    private IngameState InGameState => GameController.IngameState;
-    List<CustomModGroup> CustomModGroups = new List<CustomModGroup>();
-    List<TabletItem> tablets = new List<TabletItem>();
+    internal static TabletHighlight Instance;
+    internal List<CustomModGroup> CustomModGroups;
+    internal IngameState InGameState => GameController.IngameState;
+    private readonly List<TabletItem> tablets = new List<TabletItem>();
+
+    private SyncTask<bool> _currentTask;
+    private SyncTask<bool> _secondaryTask;
+    private Queue<ServerInventory.InventSlotItem> _pendingInventoryItems = new Queue<ServerInventory.InventSlotItem>();
+    private Queue<NormalInventoryItem> _pendingStashItems = new Queue<NormalInventoryItem>();
+    private bool _isQuadTab;
 
     public override bool Initialise()
     {
+        Instance = this;
         Settings.General.ReloadCustomModGroups.OnPressed += LoadCustomModGroups;
+        if (CustomModGroups == null) {
+            CustomModGroups = new List<CustomModGroup>();
+        }
         LoadCustomModGroups();
         return base.Initialise();
     }
 
     public override void Tick() {
-        
+        if (_currentTask == null && _pendingInventoryItems.Count + _pendingStashItems.Count <= 0) {
+            _currentTask = FetchItems();
+        } else if (_pendingInventoryItems.Count + _pendingStashItems.Count > 0) {
+            _currentTask = ProcessQueue(10);
+        }
+        if (_secondaryTask == null) {
+            _secondaryTask = RefreshTablets();
+        }
+
+        if (_currentTask != null) {
+            TaskUtils.RunOrRestart(ref _currentTask, () => null);
+        }
+        if (_secondaryTask != null) {
+            TaskUtils.RunOrRestart(ref _secondaryTask, () => null);
+        }
     }
 
-    public override void Render() {
-        // Run if inventory panel is opened
-        if (!InGameState.IngameUi.InventoryPanel.IsVisible) {
-            return;
+    private async SyncTask<bool> FetchItems() {
+        var stashPanel = InGameState.IngameUi.StashElement;
+        var stashPanelGuild = InGameState.IngameUi.GuildStashElement;
+
+        _isQuadTab = false;
+
+        // Read stash items
+        if (stashPanel.IsVisible && stashPanel.VisibleStash != null && stashPanel.VisibleStash.VisibleInventoryItems != null) {
+            if (stashPanel.VisibleStash.TotalBoxesInInventoryRow == 24) {
+                _isQuadTab = true;
+            }
+            if (_pendingStashItems.Count == 0) {
+                foreach (var item in stashPanel.VisibleStash.VisibleInventoryItems) {
+                    if (tablets.Any(tab => tab.memAddress == item.Address)) continue;
+                    _pendingStashItems.Enqueue(item);
+                }
+            }
+        } else if (stashPanelGuild.IsVisible && stashPanelGuild != null) {
+            if (stashPanelGuild.VisibleStash.TotalBoxesInInventoryRow == 24) {
+                _isQuadTab = true;
+            }
+            if (_pendingStashItems.Count == 0) {
+                foreach (var item in stashPanelGuild.VisibleStash.VisibleInventoryItems) {
+                    if (tablets.Any(tab => tab.memAddress == item.Address)) continue;
+                    _pendingStashItems.Enqueue(item);
+                }
+            }
         }
-        
-        tablets.Clear();
+
+        // Read inventory items
+        if (GameController.IngameState.IngameUi.InventoryPanel.IsVisible) {
+            var inventoryItems = GameController.IngameState.ServerData.PlayerInventories[0].Inventory.InventorySlotItems;
+            if (_pendingInventoryItems.Count == 0) {
+                foreach (var item in inventoryItems) {
+                    if (tablets.Any(tab => tab.memAddress == item.Address)) continue;
+                    _pendingInventoryItems.Enqueue(item);
+                }
+            }
+        }
+
+        if (_pendingInventoryItems.Count + _pendingStashItems.Count > 0) {
+            return true;
+        }
+        await Task.Delay(100);
+        return true;
+    }
+
+    private async SyncTask<bool> ProcessQueue(int batchSize) {
+
+        // Add items
+        int itemsTaken = 0;
+        while (_pendingInventoryItems.Count > 0 && itemsTaken < batchSize) {
+            AddInventoryItem(_pendingInventoryItems.Dequeue());
+            itemsTaken++;
+        }
+        while (_pendingStashItems.Count > 0 && itemsTaken < batchSize) {
+            AddStashItem(_pendingStashItems.Dequeue());
+            itemsTaken++;
+        }
+
+        // Process tablet items
+        foreach (var tablet in tablets) {
+            tablet.Process();
+        }
+
+        await Task.Delay(5);
+        return true;
+    }
+
+    private async SyncTask<bool> RefreshTablets() {
+        if (tablets.Count <= 0) return true;
+
+        foreach (var tab in tablets) {
+            if (tab.IsValid()) {
+                tab.Stale = false;
+            } else {
+                tab.Stale = true;
+            }
+        }
+
+        var staleTablets = tablets.Where(tab => tab.Stale);
+        if (staleTablets.Count() > 0) {
+            DebugWindow.LogMsg($"Removing {staleTablets.Count()} stale tablets");
+            tablets.RemoveAll(tab => staleTablets.Contains(tab));
+        }
+        await Task.Delay(100);
+        return true;
+    }
+
+    private async SyncTask<bool> AddItems() {
+        foreach (var tab in tablets) {
+            tab.Stale = true;
+        }
 
         var stashPanel = InGameState.IngameUi.StashElement;
         var stashPanelGuild = InGameState.IngameUi.GuildStashElement;
 
-        var hoveredItemTooltip = GameController.IngameState.UIHoverElement.Tooltip is { Address: not 0, IsValid: true } hover ? hover : null;
+        _isQuadTab = false;
 
-        bool isQuadTab = false;
-        // Add stash items
+        // Read stash items
         if (stashPanel.IsVisible && stashPanel.VisibleStash != null) {
             if (stashPanel.VisibleStash.VisibleInventoryItems == null) {
-                return;
+                return true;
             }
             if (stashPanel.VisibleStash.TotalBoxesInInventoryRow == 24) {
-                isQuadTab = true;
+                _isQuadTab = true;
             }
-            foreach (var item in stashPanel.VisibleStash.VisibleInventoryItems) {
-                TryAddTablet(item, tablets);
+            if (_pendingStashItems.Count == 0) {
+                foreach (var item in stashPanel.VisibleStash.VisibleInventoryItems) {
+                    _pendingStashItems.Enqueue(item);
+                    //AddStashItem(item);
+                }
             }
-        }
-        else if (stashPanelGuild.IsVisible && stashPanelGuild != null) {
+        } else if (stashPanelGuild.IsVisible && stashPanelGuild != null) {
             if (stashPanelGuild.VisibleStash.TotalBoxesInInventoryRow == 24) {
-                isQuadTab = true;
+                _isQuadTab = true;
             }
-            foreach (var item in stashPanelGuild.VisibleStash.VisibleInventoryItems) {
-                TryAddTablet(item, tablets);
+            if (_pendingStashItems.Count == 0) {
+                foreach (var item in stashPanelGuild.VisibleStash.VisibleInventoryItems) {
+                    _pendingStashItems.Enqueue(item);
+                    //AddStashItem(item);
+                }
             }
-        } 
-
-        // Add inventory items
-        var inventoryItems = GameController.IngameState.ServerData.PlayerInventories[0].Inventory.InventorySlotItems;
-        foreach (var item in inventoryItems) {
-            TryAddTablet(item, tablets);
         }
+
+        // Read inventory items
+        if (GameController.IngameState.IngameUi.InventoryPanel.IsVisible) {
+            var inventoryItems = GameController.IngameState.ServerData.PlayerInventories[0].Inventory.InventorySlotItems;
+            if (_pendingInventoryItems.Count == 0) {
+                foreach (var item in inventoryItems) {
+                    _pendingInventoryItems.Enqueue(item);
+                    //AddInventoryItem(item);
+                }
+            }
+        }
+
+        // Add items
+        int itemsTaken = 0;
+        while (_pendingInventoryItems.Count > 0 && itemsTaken < 100) {
+            AddInventoryItem(_pendingInventoryItems.Dequeue());
+            itemsTaken++;
+        }
+        while (_pendingStashItems.Count > 0 && itemsTaken < 100) {
+            AddStashItem(_pendingStashItems.Dequeue());
+            itemsTaken++;
+        }
+
+        // Process tablet items
+        foreach (var tablet in tablets) {
+            tablet.Process();
+        }
+
+        // Remove stale tablet items
+        var staleTablets = tablets.Where(tab => tab.Stale);
+        if (staleTablets.Count() > 0) {
+            DebugWindow.LogMsg($"Removing {staleTablets.Count()} stale tablets");
+            tablets.RemoveAll(tab => staleTablets.Contains(tab));
+        }
+
+        await Task.Delay(20);
+        return true;
+    }
+
+    public override void Render() {
+        //if (!_processingDone) return;
+
+        var hoveredItemTooltip = GameController.IngameState.UIHoverElement.Tooltip is { Address: not 0, IsValid: true } hover ? hover : null;
 
         foreach (var tablet in tablets) {
             if (hoveredItemTooltip != null) {
@@ -78,147 +232,86 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
                 tooltip.Inflate(-10, -10);
                 if (tooltip.Intersects(tablet.rect)) continue;
             }
-            var itemMods = tablet.mods;
+
+            if (tablet.Stale || !tablet.Processed) continue;
+
+            //var bbox = tablet.UpdatePosition();
             var bbox = tablet.rect;
 
-            int iiq = 0;
-            int iir = 0;
-            int imq = 0;
-            int affectedMaps = 0;
-
-            foreach (var customGroup in CustomModGroups) {
-                customGroup.Matched = false;
-            }
-
-            // Iterate through the mods
-            foreach (var mod in itemMods.ItemMods) {
-                // Find mods
-                switch (mod.Name) {
-                    case "TowerDroppedItemRarityIncrease":
-                        iir += mod.Values[0];
-                        break;
-                    case "TowerDroppedItemQuantityIncrease":
-                        iiq += mod.Values[0];
-                        break;
-                    case "TowerMapDroppedMapsIncrease":
-                        imq += mod.Values[0];
-                        break;
-                    case "TowerAddIrradiatedToMapsImplicit":
-                        affectedMaps += mod.Values[0];
-                        break;
-                    case "TowerAddBreachToMapsImplicit":
-                        affectedMaps += mod.Values[0];
-                        break;
-                    case "TowerAddDeliriumToMapsImplicit":
-                        affectedMaps += mod.Values[0];
-                        break;
-                    case "TowerAddRitualToMapsImplicit":
-                        affectedMaps += mod.Values[0];
-                        break;
-                    case "TowerAddExpeditionToMapsImplicit":
-                        affectedMaps += mod.Values[0];
-                        break;
-                    case "TowerAddMapBossesToMapsImplicit":
-                        affectedMaps += mod.Values[0];
-                        break;
-                }
-
-                foreach (var customGroup in CustomModGroups) {
-                    if (customGroup != null && customGroup.Mods.Count > 0) {
-                        foreach (var customMod in customGroup.Mods) {
-                            if (mod.DisplayName.Contains(customMod, StringComparison.OrdinalIgnoreCase)) {
-                                customGroup.Matched = true;
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
             // Drawing stats text
-            if (tablet.location == ItemLocation.Inventory || (tablet.location == ItemLocation.Stash && !isQuadTab)) {
+            if (tablet != null && tablet.location == ItemLocation.Inventory || (tablet.location == ItemLocation.Stash && !_isQuadTab)) {
 
                 // Stats
                 // SetTextScale doesn't scale well we need to change origin point or add x:y placement modifications depending on scale
                 using (Graphics.SetTextScale(Settings.Graphics.FontSize.ModsFontSizeMultiplier)) {
-                    Graphics.DrawText(iir.ToString(), new Vector2(bbox.Left + 5, bbox.Top + 4), ExileCore2.Shared.Enums.FontAlign.Left);
-                    Graphics.DrawText(iiq.ToString(), new Vector2(bbox.Left + 5, bbox.Top + 6 + (10 * Settings.Graphics.FontSize.ModsFontSizeMultiplier)), ExileCore2.Shared.Enums.FontAlign.Left);
-                    Graphics.DrawText(imq.ToString(), new Vector2(bbox.Left + 5, bbox.Bottom - 4 - (15 * Settings.Graphics.FontSize.AffectedMapsFontSizeMultiplier)), ExileCore2.Shared.Enums.FontAlign.Left);
+                    Graphics.DrawText(tablet.iir.ToString(), new Vector2(bbox.Left + 5, bbox.Top + 4), ExileCore2.Shared.Enums.FontAlign.Left);
+                    Graphics.DrawText(tablet.iiq.ToString(), new Vector2(bbox.Left + 5, bbox.Top + 6 + (10 * Settings.Graphics.FontSize.ModsFontSizeMultiplier)), ExileCore2.Shared.Enums.FontAlign.Left);
+                    Graphics.DrawText(tablet.imq.ToString(), new Vector2(bbox.Left + 5, bbox.Bottom - 4 - (15 * Settings.Graphics.FontSize.AffectedMapsFontSizeMultiplier)), ExileCore2.Shared.Enums.FontAlign.Left);
                 }
 
                 // number of maps affected
                 // SetTextScale doesn't scale well we need to change origin point or add x:y placement modifications depending on scale
                 using (Graphics.SetTextScale(Settings.Graphics.FontSize.AffectedMapsFontSizeMultiplier)) {
-                    Graphics.DrawText(affectedMaps.ToString(), new Vector2(bbox.Right - 5, bbox.Top + 4), ExileCore2.Shared.Enums.FontAlign.Right);
+                    Graphics.DrawText(tablet.affectedMaps.ToString(), new Vector2(bbox.Right - 5, bbox.Top + 4), ExileCore2.Shared.Enums.FontAlign.Right);
                 }
             }
 
-            // Check if min affected maps is met
-            if (tablet.baseComponent.Name == TabletType.Irradiated && affectedMaps < Settings.General.MinIrradiatedMaps) {
-                continue;
-            } else if (tablet.baseComponent.Name == TabletType.Breach && affectedMaps < Settings.General.MinBreachMaps) {
-                continue;
-            } else if (tablet.baseComponent.Name == TabletType.Delirium && affectedMaps < Settings.General.MinDeliriumMaps) {
-                continue;
-            } else if (tablet.baseComponent.Name == TabletType.Ritual && affectedMaps < Settings.General.MinRitualMaps) {
-                continue;
-            } else if (tablet.baseComponent.Name == TabletType.Expedition && affectedMaps < Settings.General.MinExpeditionMaps) {
-                continue;
-            } else if (tablet.baseComponent.Name == TabletType.Boss && affectedMaps < Settings.General.MinBossMaps) {
-                continue;
-            }
+            if (tablet == null || tablet.baseComponent == null || !tablet.aboveThreshold) continue;
 
             // Drawing highlight
-            if (iiq >= Settings.General.MinQuantity) {
+            if (tablet.iiq >= Settings.General.MinQuantity) {
                 DrawHighlight(bbox, Settings.Graphics.QuantityHighlightColor);
-            } else if (iir >= Settings.General.MinRarity) {
+            } else if (tablet.iir >= Settings.General.MinRarity) {
                 DrawHighlight(bbox, Settings.Graphics.RarityHighlightColor);
-            } else if (imq >= Settings.General.MinMapQuantity) {
+            } else if (tablet.imq >= Settings.General.MinMapQuantity) {
                 DrawHighlight(bbox, Settings.Graphics.MapQuantityHighlightColor);
-            } else if (CustomModGroups[0].Matched) {
+            } else if (tablet.groupMatch == 1) {
                 DrawHighlight(bbox, Settings.Graphics.CustomGroup1HighlightColor);
-            } else if (CustomModGroups[1].Matched) {
+            } else if (tablet.groupMatch == 2) {
                 DrawHighlight(bbox, Settings.Graphics.CustomGroup2HighlightColor);
-            } else if (CustomModGroups[2].Matched) {
+            } else if (tablet.groupMatch == 3) {
                 DrawHighlight(bbox, Settings.Graphics.CustomGroup3HighlightColor);
             }
 
             if (Settings.General.HighlightCraftable) {
-                if (tablet.mods.ExplicitMods.Count < 2 && tablet.mods.ItemRarity != ExileCore2.Shared.Enums.ItemRarity.Unique) {
+                if (tablet.explicitModCount < 2 && tablet.rarity != ExileCore2.Shared.Enums.ItemRarity.Unique) {
+                    DrawCraftableHighlight(bbox, Settings.Graphics.CraftHighlightColor);
+                }
+                if (tablet.explicitModCount < 1 && tablet.rarity != ExileCore2.Shared.Enums.ItemRarity.Unique) {
+                    DrawCraftableHighlight(bbox, Settings.Graphics.CraftHighlightColor);
                     DrawCraftableHighlight(bbox, Settings.Graphics.CraftHighlightColor);
                 }
             }
         }
     }
 
-    private static void TryAddTablet(ServerInventory.InventSlotItem item, IList<TabletItem> targetList) {
+    private void AddInventoryItem(ServerInventory.InventSlotItem item) {
         try {
             if (!item.Item.IsValid || string.IsNullOrEmpty(item.Item.Metadata) || !item.Item.Metadata.Contains("TowerAugment")) {
                 return;
             }
-            Base baseComponent = item.Item.GetComponent<Base>();
-            Mods modComponent = item.Item.GetComponent<Mods>();
-            RectangleF rect = item.GetClientRect();
-            if (baseComponent == null && modComponent == null) {
-                throw new Exception("Base or mods component is null", new NullReferenceException());
+            var existingTab = tablets.FirstOrDefault(tab => tab.memAddress == item.Address);
+            if (existingTab != null && existingTab.Processed && existingTab.IsValid()) {
+                existingTab.Stale = false;
+                return;
             }
-            targetList.Add(new TabletItem(baseComponent, modComponent, rect, ItemLocation.Inventory));
+            tablets.Add(new TabletItem(item, ItemLocation.Inventory));
         } catch (Exception ex) {
             Logger.Log.Warning($"Could not add tablet due to {ex})");
         }
     }
 
-    private static void TryAddTablet(NormalInventoryItem item, IList<TabletItem> targetList) {
+    private void AddStashItem(NormalInventoryItem item) {
         try {
-            if (!item.Item.IsValid || string.IsNullOrEmpty(item.Item.Metadata) || !item.Item.Metadata.Contains("TowerAugment")) {
+            if (!item.Item.IsValid || !item.IsVisible || string.IsNullOrEmpty(item.Item.Metadata) || !item.Item.Metadata.Contains("TowerAugment")) {
                 return;
             }
-            Base baseComponent = item.Item.GetComponent<Base>();
-            Mods modComponent = item.Item.GetComponent<Mods>();
-            RectangleF rect = item.GetClientRectCache;
-            if (baseComponent == null && modComponent == null) {
-                throw new Exception("Base or mods component is null", new NullReferenceException());
+            var existingTab = tablets.FirstOrDefault(tab => tab.memAddress == item.Address);
+            if (existingTab != null && existingTab.Processed && existingTab.IsValid()) {
+                existingTab.Stale = false;
+                return;
             }
-            targetList.Add(new TabletItem(baseComponent, modComponent, rect, ItemLocation.Stash));
+            tablets.Add(new TabletItem(item, ItemLocation.Stash));
         } catch (Exception ex) {
             Logger.Log.Warning($"Could not add tablet due to {ex})");
         }
