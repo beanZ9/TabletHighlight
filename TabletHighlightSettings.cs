@@ -15,8 +15,11 @@ public class TabletHighlightSettings : ISettings
     [Menu("General Settings")]
     public GeneralSettings General { get; set; } = new GeneralSettings();
     
-    [Menu("Graphics, Colors, and Font Settings")]    
+    [Menu("Graphics, Colors, and Font Settings")]
     public GraphicSettings Graphics { get; set; } = new GraphicSettings();
+
+    [Menu("Debug Settings")]
+    public DebugSettings DebugSettings { get; set; } = new DebugSettings();
 }
 
 
@@ -26,33 +29,22 @@ public class GeneralSettings
     //Mandatory setting to allow enabling/disabling your plugin
     public ToggleNode Enable { get; set; } = new ToggleNode(false);
 
-
     [Menu("Minimum increased item rarity")]
     public RangeNode<int> MinRarity { get; set; } = new RangeNode<int>(25, 10, 30);
 
     [Menu("Minimum increased item quantity")]
     public RangeNode<int> MinQuantity { get; set; } = new RangeNode<int>(8, 4, 10);
+    
+    [Menu("Minimum increased rare monsters")]
+    public RangeNode<int> MinIncRareMonsters { get; set; } = new RangeNode<int>(30, 15, 40);
 
     [Menu("Minimum increased map quantity")]
     public RangeNode<int> MinMapQuantity { get; set; } = new RangeNode<int>(50, 20, 50);
 
-    [Menu("Minimum irradiated maps in range")]
-    public RangeNode<int> MinIrradiatedMaps { get; set; } = new RangeNode<int>(12, 12, 18);
-
-    [Menu("Minimum breach maps in range")]
-    public RangeNode<int> MinBreachMaps { get; set; } = new RangeNode<int>(12, 12, 18);
-
-    [Menu("Minimum delirium maps in range")]
-    public RangeNode<int> MinDeliriumMaps { get; set; } = new RangeNode<int>(12, 12, 18);
-
-    [Menu("Minimum expedition maps in range")]
-    public RangeNode<int> MinExpeditionMaps { get; set; } = new RangeNode<int>(12, 12, 18);
-
-    [Menu("Minimum ritual maps in range")]
-    public RangeNode<int> MinRitualMaps { get; set; } = new RangeNode<int>(12, 12, 18);
-
-    [Menu("Minimum boss maps in range")]
-    public RangeNode<int> MinBossMaps { get; set; } = new RangeNode<int>(2, 2, 4);
+    [Menu("Minimum uses left", "Only highlight tablets that have at least this many uses left")]
+    public RangeNode<int> MinUsesLeft { get; set; } = new RangeNode<int>(1, 1, 10);
+    [Menu("Merchants only", "Hide highlight on tablets below minimum use only in merchant tabs")]
+    public ToggleNode MinUsesMerchantOnly { get; set; } = new ToggleNode(true);
 
     [Menu("Custom mod group 1", "List of mods to highlight, separated with ','.\nLocate them by alt-clicking on item and hovering over affix tier ('U') on the right")]
     public TextNode CustomModGroup1 { get; set; } = new TextNode("");
@@ -79,9 +71,11 @@ public class GraphicSettings {
     [Menu("Quantity highlight color", "Highlight color for tablets meeting the minimum increased item rarity")]
     public ColorNode QuantityHighlightColor { get; set; } = new ColorNode(Color.Cyan);
 
+    [Menu("Increased rare monsters highlight color", "Highlight color for tablets meeting the minimum increased rare monsters")]
+    public ColorNode MapIncreasedRaresColor { get; set; } = new ColorNode(Color.Yellow);
+
     [Menu("Map quantity highlight color", "Highlight color for tablets meeting the minimum increased item rarity")]
     public ColorNode MapQuantityHighlightColor { get; set; } = new ColorNode(Color.Red);
-
     [Menu("Custom group 1 highlight color", "Highlight color for tablets matching one of the mods defined in custom group 1")]
     public ColorNode CustomGroup1HighlightColor { get; set; } = new ColorNode(Color.White);
 
@@ -91,7 +85,7 @@ public class GraphicSettings {
     [Menu("Custom group 3 highlight color", "Highlight color for tablets matching one of the mods defined in custom group 3")]
     public ColorNode CustomGroup3HighlightColor { get; set; } = new ColorNode(Color.Pink);
     [Menu("Craftable highlight color", "Highlight color for tablets with an open affix")]
-    public ColorNode CraftHighlightColor { get; set; } = new ColorNode(Color.FromArgb(128, Color.White));
+    public ColorNode CraftHighlightColor { get; set; } = new ColorNode(Color.FromArgb(80, Color.White));
 
     //HIGHLIGHT SETTINGS
     [Menu("Highlight Style", "1 = Border; 2 = Filled box/dot")]
@@ -124,4 +118,12 @@ public class FontSizeSettings {
 
     [Menu("Affected Maps Font Size", "Size of the font for how many maps are affected in range (e.g. number of breaches added in range)")]
     public RangeNode<float> AffectedMapsFontSizeMultiplier { get; set; } = new RangeNode<float>(1.0f, 0.5f, 2f);
+}
+
+[Submenu(CollapsedByDefault = true)]
+public class DebugSettings {
+    [Menu("Show debug logs")]
+    public ToggleNode ShowDebug { get; set; } = new ToggleNode(false);
+    [Menu("Processing batch size")]
+    public ListNode BatchSize { get; set; } = new ListNode() { AllowCustomValues = false };
 }
