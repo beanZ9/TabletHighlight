@@ -37,6 +37,7 @@ namespace TabletHighlight
         internal int iir;
         internal int iiq;
         internal int imq;
+        internal int effectiveness;
         internal int rarePacksPct;
         internal int explicitModCount;
         internal ItemRarity rarity;
@@ -76,6 +77,9 @@ namespace TabletHighlight
 
                 // Find mods
                 switch (mod.Name) {
+                    case "TowerMonsterEffectiveness":
+                        effectiveness += value;
+                        break;
                     case "TowerDroppedItemRarityIncrease":
                         iir += value;
                         break;

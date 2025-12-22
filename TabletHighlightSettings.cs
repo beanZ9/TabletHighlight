@@ -29,6 +29,9 @@ public class GeneralSettings
     //Mandatory setting to allow enabling/disabling your plugin
     public ToggleNode Enable { get; set; } = new ToggleNode(false);
 
+    [Menu("Minimum monster effectiveness")]
+    public RangeNode<int> MinEffectiveness { get; set; } = new RangeNode<int>(7, 7, 11);
+
     [Menu("Minimum increased item rarity")]
     public RangeNode<int> MinRarity { get; set; } = new RangeNode<int>(25, 10, 30);
 

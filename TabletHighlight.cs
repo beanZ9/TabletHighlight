@@ -356,7 +356,7 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
 
         foreach (var tablet in tablets.Values) {
             _currentTablet = tablet;
-            
+
             if (tablet == null || !tablet.Processed) continue;
 
             if (hoveredItem != null && hoveredItem.Tooltip != null && hoveredItem.Entity != null) {
@@ -364,7 +364,7 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
                 tooltip.Inflate(-10, -10);
                 if (tooltip.Intersects(tablet.rect)) {
                     continue;
-            }
+                }
             }
 
             var bbox = tablet.rect;
@@ -387,7 +387,9 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
             }
 
             // Drawing highlight
-            if (tablet.iiq >= Settings.General.MinQuantity) {
+            if (tablet.effectiveness >= Settings.General.MinEffectiveness) {
+                DrawHighlight(bbox, Settings.Graphics.QuantityHighlightColor);
+            } else if (tablet.iiq >= Settings.General.MinQuantity) {
                 DrawHighlight(bbox, Settings.Graphics.QuantityHighlightColor);
             } else if (tablet.rarePacksPct >= Settings.General.MinIncRareMonsters) {
                 DrawHighlight(bbox, Settings.Graphics.MapIncreasedRaresColor);
