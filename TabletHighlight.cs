@@ -352,17 +352,19 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
     public override void Render() {
         if (!_inventoryPanel.IsVisible && !_stashPanel.IsVisible && !_stashPanelGuild.IsVisible && !_merchantPanel.IsVisible && !_ownMerchantPanel.IsVisible) return;
 
-        var hoveredItemTooltip = GameController.IngameState.UIHoverElement.Tooltip is { Address: not 0, IsValid: true } hover ? hover : null;
+        var hoveredItem = GameController.IngameState.UIHover is { Address: not 0, IsValid: true } hover ? hover : null;
 
         foreach (var tablet in tablets.Values) {
             _currentTablet = tablet;
             
             if (tablet == null || !tablet.Processed) continue;
 
-            if (hoveredItemTooltip != null) {
-                var tooltip = hoveredItemTooltip.GetClientRectCache;
+            if (hoveredItem != null && hoveredItem.Tooltip != null && hoveredItem.Entity != null) {
+                var tooltip = hoveredItem.Tooltip.GetClientRectCache;
                 tooltip.Inflate(-10, -10);
-                if (tooltip.Intersects(tablet.rect)) continue;
+                if (tooltip.Intersects(tablet.rect)) {
+                    continue;
+            }
             }
 
             var bbox = tablet.rect;
