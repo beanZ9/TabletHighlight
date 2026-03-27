@@ -1,8 +1,13 @@
 ﻿using ExileCore2;
+using ExileCore2.PoEMemory.Components;
 using ExileCore2.PoEMemory.Elements;
 using ExileCore2.PoEMemory.Elements.InventoryElements;
 using ExileCore2.PoEMemory.MemoryObjects;
+using ExileCore2.PoEMemory.Models;
 using ExileCore2.Shared;
+using ExileCore2.Shared.Enums;
+using ExileCore2.Shared.Helpers;
+using ImGuiNET;
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -10,6 +15,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
 using System.Numerics;
+using System.Reflection;
 using System.Threading.Tasks;
 using RectangleF = ExileCore2.Shared.RectangleF;
 
@@ -18,11 +24,11 @@ namespace TabletHighlight;
 
 public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
     internal static TabletHighlight Instance;
-    internal List<CustomModGroup> CustomModGroups;
-    internal IngameState InGameState => GameController.IngameState;
+    private static bool _isTabletGroupEditorTab = true;
+    private IngameState InGameState => GameController.IngameState;
 
-    private readonly Dictionary<int,TabletItem> tablets = new Dictionary<int, TabletItem>();
-    private readonly DiscardedItems discardedItems = new DiscardedItems();
+    internal readonly Dictionary<int,TabletItem> tablets = new Dictionary<int, TabletItem>();
+    internal readonly DiscardedItems discardedItems = new DiscardedItems();
     private readonly Queue<ServerInventory.InventSlotItem> _pendingInventoryItems = new Queue<ServerInventory.InventSlotItem>();
     private readonly Queue<NormalInventoryItem> _pendingStashItems = new Queue<NormalInventoryItem>();
 
@@ -46,17 +52,19 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
 
     private TabletItem _currentTablet;
 
+    internal bool inspectWindowOpen;
+    internal Entity inspectItem;
+
     public override bool Initialise() {
         Instance = this;
 
-        Settings.General.ReloadCustomModGroups.OnPressed += LoadCustomModGroups;
-        if (CustomModGroups == null) {
-            CustomModGroups = new List<CustomModGroup>();
-        }
-        LoadCustomModGroups();
-
         Settings.DebugSettings.BatchSize.SetListValues(["36", "72", "144", "288", "576"]);
         if (string.IsNullOrEmpty(Settings.DebugSettings.BatchSize.Value)) Settings.DebugSettings.BatchSize.Value = "144";
+
+        if (Settings.FirstUse) {
+            // Settings.TabletGroups = TabletHighlightGui.CreateDefaults();
+            Settings.FirstUse.Value = false;
+        }
         
         _initialized = true;
         return base.Initialise();
@@ -79,32 +87,36 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
         }
 
         var reset = false;
-        if (_stashPanel.VisibleStash != null) {
-            int stashHash = _stashPanel.VisibleStash.GetHashCode();
-            if (_lastStash != stashHash) reset = true;
-            _lastStash = stashHash;
+
+        if (_stashPanel is not null and { VisibleStash: not null, IsValid: true, IsVisible: true } stash) {
+            int hash = stash.GetHashCode();
+            if (_lastStash != hash) reset = true;
+            _lastStash = hash;
         }
 
-        if (_stashPanelGuild.VisibleStash != null) {
-            int stashGuildHash = _stashPanelGuild.GetHashCode();
-            if (_lastStashGuild != stashGuildHash) reset = true;
-            _lastStashGuild = stashGuildHash;
+        if (_stashPanelGuild is not null and { VisibleStash: not null, IsValid: true, IsVisible: true } guildStash) {
+            int hash = guildStash.GetHashCode();
+            if (_lastStash != hash) reset = true;
+            _lastStashGuild = hash;
         }
 
-        if (_merchantPanel.VisibleStash != null) {
-            int merchantHash = _merchantPanel.GetHashCode();
-            if (_lastMerchant != merchantHash) reset = true;
-            _lastMerchant = merchantHash;
+        if (_merchantPanel is not null and { VisibleStash: not null, IsValid: true, IsVisible: true } merchantPanel) {
+            int hash = merchantPanel.GetHashCode();
+            if (_lastStash != hash) reset = true;
+            _lastMerchant = hash;
         }
 
-        if (_ownMerchantPanel.VisibleStash != null) {
-            int ownMerchantHash = _ownMerchantPanel.GetHashCode();
-            if (_lastOwnMerchant != ownMerchantHash) reset = true;
-            _lastOwnMerchant = ownMerchantHash;
+        if (_ownMerchantPanel is not null and { VisibleStash: not null, IsValid: true, IsVisible: true } ownMerchant) {
+            int hash = ownMerchant.GetHashCode();
+            if (_lastStash != hash) reset = true;
+            _lastOwnMerchant = hash;
         }
 
         if (reset) {
-            tablets.Clear();
+            var resetKeys = tablets.Values.Where(x => x.location != ItemLocation.Inventory).Select(x => x.hash);
+            foreach (var key in resetKeys) {
+                tablets.Remove(key);
+            }
             _processingDone = false;
             _processing = false;
             _pendingInventoryItems.Clear();
@@ -196,7 +208,7 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
         }
 
         int total = _pendingStashItems.Count + _pendingInventoryItems.Count;
-        Logger.Log($"Fetchine done.. Items fetched: {total}");
+        Logger.Log($"Fetching done.. Items fetched: {total}");
         if (total > 0) {
             _processing = false;
             return true;
@@ -330,8 +342,8 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
 
         await FetchItems();
 
-        var staleTablets = tablets.Keys.Where(tab => tablets[tab].Stale);
-        if (staleTablets.Any()) {
+        var staleTablets = tablets.Keys.Where(tabHash => tablets[tabHash].Stale).ToList();
+        if (staleTablets.Count != 0) {
             Logger.Log($"Removing {staleTablets.Count()} stale tablets");
             foreach (var staleTab in staleTablets) {
                 tablets.Remove(staleTab);
@@ -353,6 +365,19 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
         if (!_inventoryPanel.IsVisible && !_stashPanel.IsVisible && !_stashPanelGuild.IsVisible && !_merchantPanel.IsVisible && !_ownMerchantPanel.IsVisible) return;
 
         var hoveredItem = GameController.IngameState.UIHover is { Address: not 0, IsValid: true } hover ? hover : null;
+        hoveredItem = GameController.IngameState.UIHoverTooltip is { Address: not 0, IsValid: true } tooltipHover ? tooltipHover : hoveredItem;
+
+        if (Input.IsKeyDown(Settings.General.InspectKey.Value.Key) && hoveredItem != null && 
+            hoveredItem.IsValid && hoveredItem.Entity.TryGetComponent<Mods>(out var _) &&
+            hoveredItem.Entity.Path.Contains("/TowerAugment/")) {
+            if (!inspectWindowOpen) {
+                inspectWindowOpen = true;
+            }
+            inspectItem = hoveredItem.Entity;
+            TabletHighlightGui.ResetInspectWindow();
+        }
+        
+        TabletHighlightGui.DrawInspectWindow(this);
 
         foreach (var tablet in tablets.Values) {
             _currentTablet = tablet;
@@ -367,16 +392,12 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
                 }
             }
 
-            var bbox = tablet.rect;
-
-            // Drawing stats text
+            // Drawing overlay stats
             if (tablet != null && tablet.location != ItemLocation.QuadStash) {
-                // Stats
-                // SetTextScale doesn't scale well we need to change origin point or add x:y placement modifications depending on scale
-                using (Graphics.SetTextScale(Settings.Graphics.FontSize.ModsFontSizeMultiplier)) {
-                    Graphics.DrawText(tablet.iir.ToString(), new Vector2(bbox.Left + 5, bbox.Top + 4), ExileCore2.Shared.Enums.FontAlign.Left);
-                    Graphics.DrawText(tablet.iiq.ToString(), new Vector2(bbox.Left + 5, bbox.Top + 6 + (10 * Settings.Graphics.FontSize.ModsFontSizeMultiplier)), ExileCore2.Shared.Enums.FontAlign.Left);
-                    Graphics.DrawText(tablet.rarePacksPct.ToString(), new Vector2(bbox.Left + 5, bbox.Bottom - 4 - (15 * Settings.Graphics.FontSize.AffectedMapsFontSizeMultiplier)), ExileCore2.Shared.Enums.FontAlign.Left);
+                using (Graphics.SetTextScale(Settings.Graphics.ModsFontSizeMultiplier)) {
+                    if (tablet.overlayText.Count > 0) {
+                        Graphics.DrawText(string.Join("\n", tablet.overlayText), new Vector2(tablet.rect.Left + 5, tablet.rect.Top + 4), FontAlign.Left);
+                    }
                 }
             }
 
@@ -386,79 +407,26 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
                 if (tablet.usesLeft < Settings.General.MinUsesLeft.Value) continue;
             }
 
-            // Drawing highlight
-            if (tablet.effectiveness >= Settings.General.MinEffectiveness) {
-                DrawHighlight(bbox, Settings.Graphics.QuantityHighlightColor);
-            } else if (tablet.iiq >= Settings.General.MinQuantity) {
-                DrawHighlight(bbox, Settings.Graphics.QuantityHighlightColor);
-            } else if (tablet.rarePacksPct >= Settings.General.MinIncRareMonsters) {
-                DrawHighlight(bbox, Settings.Graphics.MapIncreasedRaresColor);
-            } else if (tablet.iir >= Settings.General.MinRarity) {
-                DrawHighlight(bbox, Settings.Graphics.RarityHighlightColor);
-            } else if (tablet.imq >= Settings.General.MinMapQuantity) {
-                DrawHighlight(bbox, Settings.Graphics.MapQuantityHighlightColor);
-            } else if (tablet.groupMatch == 1) {
-                DrawHighlight(bbox, Settings.Graphics.CustomGroup1HighlightColor);
-            } else if (tablet.groupMatch == 2) {
-                DrawHighlight(bbox, Settings.Graphics.CustomGroup2HighlightColor);
-            } else if (tablet.groupMatch == 3) {
-                DrawHighlight(bbox, Settings.Graphics.CustomGroup3HighlightColor);
-            }
-
-            if (Settings.General.HighlightCraftable && tablet.mods.Identified) {
-                if (tablet.explicitModCount < 2 && tablet.rarity != ExileCore2.Shared.Enums.ItemRarity.Unique) {
-                    DrawCraftableHighlight(bbox, Settings.Graphics.CraftHighlightColor);
-                }
-                if (tablet.explicitModCount < 1 && tablet.rarity != ExileCore2.Shared.Enums.ItemRarity.Unique) {
-                    DrawCraftableHighlight(bbox, Settings.Graphics.CraftHighlightColor);
-                    DrawCraftableHighlight(bbox, Settings.Graphics.CraftHighlightColor);
+            if (tablet.matchedGroups.Count > 0) {
+                foreach (var match in tablet.matchedGroups
+                             .Where(g => g.enabled)
+                             .OrderBy(g => g.priority)
+                             .ThenBy(g => g.displayName)) {
+                    if (match.drawBorder) {
+                        DrawBorderHighlight(tablet.rect, match.Color, Settings.Graphics.BorderHighlightRounding, Settings.Graphics.BorderThickness);
+                    }
+                    if (match.drawFill) {
+                        DrawBoxHighlight(tablet.rect, match.Color, Settings.Graphics.FillHighlightRounding.Value);
+                    }
+                    if (match.drawBox) {
+                        DrawBoxHighlight(tablet.rect, match.Color, 0);
+                    }
                 }
             }
         }
     }
 
-    private static List<string> ParseModifiers(string input) {
-        List<string> mods = new List<string>();
-        List<string> parsedInput = input
-            .Split(",")
-            .Select(x => x.Trim().ToLower())
-            .Where(x => !string.IsNullOrWhiteSpace(x))
-            .ToList();
-        if (parsedInput != null && parsedInput.Count > 0) {
-            mods = parsedInput;
-        }
-        return mods;
-    }
-
-    private void LoadCustomModGroups() {
-        CustomModGroups.Clear();
-        CustomModGroups.Add(new CustomModGroup(ParseModifiers(Settings.General.CustomModGroup1.Value)));
-        CustomModGroups.Add(new CustomModGroup(ParseModifiers(Settings.General.CustomModGroup2.Value)));
-        CustomModGroups.Add(new CustomModGroup(ParseModifiers(Settings.General.CustomModGroup3.Value)));
-    }
-
-    private void DrawHighlight(RectangleF rect, Color color) {
-        switch (Settings.Graphics.HighlightStyle) {
-            case 1:
-                DrawBorderHighlight(rect, color, Settings.Graphics.BorderThickness);
-                break;
-            case 2:
-                DrawBoxHighlight(rect, color, Settings.Graphics.BannedBoxRounding.Value);
-                break;
-        }
-    }
-    private void DrawCraftableHighlight(RectangleF rect, Color color) {
-        switch (Settings.Graphics.CraftHighlightStyle) {
-            case 1:
-                DrawBorderHighlight(rect, color, Settings.Graphics.CraftBorderThickness);
-                break;
-            case 2:
-                DrawBoxHighlight(rect, color, Settings.Graphics.CraftBannedBoxRounding.Value);
-                break;
-        }
-    }
-
-    private void DrawBorderHighlight(RectangleF rect, Color color, int thickness)
+    private void DrawBorderHighlight(RectangleF rect, Color color, int rounding, int thickness)
     {
         int scale = thickness - 1;
         int innerX = (int)rect.X + 1 + (int)(0.5 * scale);
@@ -466,7 +434,7 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
         int innerWidth = (int)rect.Width - 1 - scale;
         int innerHeight = (int)rect.Height - 1 - scale;
         RectangleF scaledFrame = new RectangleF(innerX, innerY, innerWidth, innerHeight);
-        Graphics.DrawFrame(scaledFrame, color, thickness);
+        Graphics.DrawFrame(scaledFrame.TopLeft, scaledFrame.BottomRight, color, rounding, thickness, 0);
     }
 
     private void DrawBoxHighlight(RectangleF rect, Color color, int rounding)
@@ -479,4 +447,18 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
         RectangleF scaledBox = new RectangleF(innerX, innerY, innerWidth, innerHeight);
         Graphics.DrawBox(scaledBox, color, rounding);
     }
+
+    public override void DrawSettings() {
+        ImGui.BeginTabBar("TabBar");
+        if (ImGui.TabItemButton("Group Editor")) _isTabletGroupEditorTab = true;
+        if (ImGui.TabItemButton("Settings")) _isTabletGroupEditorTab = false;
+        ImGui.EndTabBar();
+
+        if (_isTabletGroupEditorTab) {
+            TabletHighlightGui.DrawGroupEditor(this);
+        } else {
+            base.DrawSettings();   
+        }
+    }
+
 }
