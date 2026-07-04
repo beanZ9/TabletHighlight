@@ -46,10 +46,11 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
     private StashElement _stashPanelGuild;
     private VendorStashTabContainer _merchantPanel;
     private StashElement _ownMerchantPanel;
-    private int _lastStash;
-    private int _lastStashGuild;
-    private int _lastMerchant;
-    private int _lastOwnMerchant;
+    private int _lastIdentityHash;
+    private int _lastContentHash;
+    private bool _hasIdentityBaseline;
+    private bool _contentRescanPending;
+    private long _lastContentScanMs;
 
     private bool _initialized;
     private int _batchSize;
@@ -87,37 +88,40 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
         if(!_inventoryPanel.IsVisible && !_stashPanel.IsVisible && !_stashPanelGuild.IsVisible && !_merchantPanel.IsVisible && !_ownMerchantPanel.IsVisible) {
             tablets.Clear();
             discardedItems.Clear();
+            _pendingInventoryItems.Clear();
+            _pendingStashItems.Clear();
+            _currentTask = null;
+            _processingDone = false;
+            _processing = false;
+            _lastIdentityHash = 0;
+            _lastContentHash = 0;
+            _hasIdentityBaseline = false;
+            _contentRescanPending = false;
+            _lastContentScanMs = 0;
             return;
         }
 
-        var reset = false;
+        var now = Environment.TickCount64;
+        var identityHash = GetVisibleIdentityHash();
+        var contentHash = GetVisibleContentSignature();
+        var identityChanged = !_hasIdentityBaseline || identityHash != _lastIdentityHash;
 
-        if (_stashPanel is not null and { VisibleStash: not null, IsValid: true, IsVisible: true } stash) {
-            int hash = stash.GetHashCode();
-            if (_lastStash != hash) reset = true;
-            _lastStash = hash;
+        if (identityChanged) {
+            _lastContentHash = contentHash;
+        } else if (contentHash != _lastContentHash) {
+            if (now - _lastContentScanMs >= Settings.DebugSettings.RescanDebounceFloorMs.Value) {
+                _contentRescanPending = true;
+                _lastContentHash = contentHash;
+                _lastContentScanMs = now;
+            }
         }
 
-        if (_stashPanelGuild is not null and { VisibleStash: not null, IsValid: true, IsVisible: true } guildStash) {
-            int hash = guildStash.GetHashCode();
-            if (_lastStash != hash) reset = true;
-            _lastStashGuild = hash;
-        }
+        _lastIdentityHash = identityHash;
+        _hasIdentityBaseline = true;
 
-        if (_merchantPanel is not null and { VisibleStash: not null, IsValid: true, IsVisible: true } merchantPanel) {
-            int hash = merchantPanel.GetHashCode();
-            if (_lastStash != hash) reset = true;
-            _lastMerchant = hash;
-        }
-
-        if (_ownMerchantPanel is not null and { VisibleStash: not null, IsValid: true, IsVisible: true } ownMerchant) {
-            int hash = ownMerchant.GetHashCode();
-            if (_lastStash != hash) reset = true;
-            _lastOwnMerchant = hash;
-        }
-
-        if (reset) {
-            var resetKeys = tablets.Values.Where(x => x.location != ItemLocation.Inventory).Select(x => x.hash);
+        if (identityChanged) {
+            _contentRescanPending = false; // the full rescan below supersedes any incremental one owed
+            var resetKeys = tablets.Values.Where(x => x.location != ItemLocation.Inventory).Select(x => x.hash).ToList();
             foreach (var key in resetKeys) {
                 tablets.Remove(key);
             }
@@ -132,16 +136,78 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
 
         if (_currentTask == null && queueSize > 0 && !_processing) {
             _currentTask = ProcessQueue();
-        } else if (_currentTask == null && queueSize <= 0 && tablets.Count <= 0) {
-            _currentTask = FetchItems();
         }
 
-        if (_currentTask == null && _processingDone) {
+        if (_currentTask == null && _contentRescanPending && _processingDone) {
+            _contentRescanPending = false;
             _currentTask = RefreshTablets();
         }
 
         if (_currentTask != null) {
             TaskUtils.RunOrRestart(ref _currentTask, () => null);
+        }
+    }
+
+    private int GetVisibleIdentityHash() {
+        var hash = new HashCode();
+        hash.Add(_inventoryPanel?.IsVisible ?? false);
+        AddStashPanelIdentity(ref hash, _stashPanel);
+        AddStashPanelIdentity(ref hash, _stashPanelGuild);
+        AddStashPanelIdentity(ref hash, _ownMerchantPanel);
+        hash.Add(_merchantPanel?.IsVisible ?? false);
+        hash.Add(_merchantPanel?.VisibleStash?.GetHashCode() ?? 0);
+        return hash.ToHashCode();
+    }
+
+    private static void AddStashPanelIdentity(ref HashCode hash, StashElement panel) {
+        var visible = panel is { IsValid: true, IsVisible: true };
+        hash.Add(visible);
+        if (!visible) return;
+
+        hash.Add(panel.VisibleStash?.GetHashCode() ?? 0);
+        hash.Add(panel.IndexVisibleStash);
+        hash.Add(FindVisibleFragmentsItemsContainer(panel)?.GetHashCode() ?? 0);
+    }
+
+    private static readonly InventorySlotE[] TrackedContentInventSlots = {
+        InventorySlotE.StashInventoryId,
+        InventorySlotE.MainInventory1,
+        InventorySlotE.ExpandedInventory1,
+    };
+
+    private int GetVisibleContentSignature() {
+        var candidates = GetTrackedInventoryCandidates(GameController.IngameState.ServerData);
+        return HashCode.Combine(SumTrackedServerRequestCounters(candidates));
+    }
+
+    private static long SumTrackedServerRequestCounters(IReadOnlyList<ServerInventory> candidates) {
+        long sum = 0;
+        try {
+            foreach (var candidate in candidates) sum += candidate.ServerRequestCounter;
+        } catch {
+            // Ignore transient reads.
+        }
+        return sum;
+    }
+
+    private static List<ServerInventory> GetTrackedInventoryCandidates(ServerData serverData) {
+        var result = new List<ServerInventory>();
+        try {
+            AddTrackedInventories(serverData.PlayerInventories, result);
+            AddTrackedInventories(serverData.GuildInventories, result);
+            AddTrackedInventories(serverData.NPCInventories, result);
+        } catch {
+            // Ignore transient reads.
+        }
+        return result;
+    }
+
+    private static void AddTrackedInventories(IList<InventoryHolder> holders, List<ServerInventory> result) {
+        if (holders == null) return;
+        foreach (var holder in holders) {
+            if (holder?.Inventory is { } inventory && Array.IndexOf(TrackedContentInventSlots, inventory.InventSlot) >= 0) {
+                result.Add(inventory);
+            }
         }
     }
 
@@ -238,40 +304,49 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
         }
     }
 
-    private static IEnumerable<NormalInventoryItem> GetVisibleFragmentsStashItems(StashElement stashPanel) {
+    private static Element FindVisibleFragmentsItemsContainer(StashElement stashPanel) {
+        if (stashPanel == null || stashPanel.Address == 0 ||
+            stashPanel.VisibleStash?.InvType != InventoryType.BreachStash) {
+            return null;
+        }
+
         var subTabsRoot = TryGetChildByPath(stashPanel.StashInventoryPanel, FragmentsStashSubTabsRootPath);
-        if (subTabsRoot == null) yield break;
+        if (subTabsRoot == null) return null;
 
         for (var i = 0; i < FragmentsStashSubTabCount; i++) {
             var subTab = TryGetChildAt(subTabsRoot, i);
-            if (subTab?.IsVisible != true) continue;
-
-            var itemsContainer = TryGetChildByPath(subTab, FragmentsStashVisibleItemsPath);
-            if (itemsContainer == null) yield break;
-
-            IEnumerable<Element> children;
-            try {
-                children = itemsContainer.Children ?? [];
-            } catch {
-                yield break;
+            if (subTab?.IsVisible == true) {
+                return TryGetChildByPath(subTab, FragmentsStashVisibleItemsPath);
             }
+        }
 
-            foreach (var child in children) {
-                NormalInventoryItem item;
-                try {
-                    if (child is not { Address: not 0, IsVisible: true }) continue;
-                    var entity = child.Entity;
-                    if (entity == null || !entity.IsValid || !entity.HasComponent<RenderItem>()) continue;
-                    item = child.AsObject<NormalInventoryItem>();
-                    if (item?.Item == null || item.Item.Address == 0 || !item.Item.IsValid) continue;
-                } catch {
-                    continue;
-                }
+        return null;
+    }
 
-                yield return item;
-            }
+    private static IEnumerable<NormalInventoryItem> GetVisibleFragmentsStashItems(StashElement stashPanel) {
+        var itemsContainer = FindVisibleFragmentsItemsContainer(stashPanel);
+        if (itemsContainer == null) yield break;
 
+        IEnumerable<Element> children;
+        try {
+            children = itemsContainer.Children ?? [];
+        } catch {
             yield break;
+        }
+
+        foreach (var child in children) {
+            NormalInventoryItem item;
+            try {
+                if (child is not { Address: not 0, IsVisible: true }) continue;
+                var entity = child.Entity;
+                if (entity == null || !entity.IsValid || !entity.HasComponent<RenderItem>()) continue;
+                item = child.AsObject<NormalInventoryItem>();
+                if (item?.Item == null || item.Item.Address == 0 || !item.Item.IsValid) continue;
+            } catch {
+                continue;
+            }
+
+            yield return item;
         }
     }
 
@@ -367,7 +442,7 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
         timer.Stop();
         Logger.Log($"Processing queue done.. Parsed tablets: {tablets.Count}, Left in queue: {_pendingInventoryItems.Count + _pendingStashItems.Count}");
         Logger.Log($"Processing queue took {timer.ElapsedMilliseconds}ms", 5);
-        if (_pendingInventoryItems.Count + _pendingStashItems.Count <= 0 && tablets.Count > 0) {
+        if (_pendingInventoryItems.Count + _pendingStashItems.Count <= 0) {
             _processingDone = true;
             return true;
         }
@@ -418,7 +493,6 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
     private async SyncTask<bool> RefreshTablets() {
         Logger.Log("Refreshing tablets..");
         await Task.Delay(10);
-        if (tablets.Count <= 0) return true;
 
         foreach (var tab in tablets.Values) {
             tab.Stale = true;

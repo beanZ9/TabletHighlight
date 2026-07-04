@@ -68,4 +68,6 @@ public class DebugSettings {
     public ToggleNode ShowDebug { get; set; } = new ToggleNode(false);
     [Menu("Processing batch size")]
     public ListNode BatchSize { get; set; } = new ListNode() { AllowCustomValues = false };
+    [Menu("Rescan debounce floor (ms)", "Minimum time between content-only rescans (e.g. rapidly dumping/selling many items). Does not delay tab-switch rescans.")]
+    public RangeNode<int> RescanDebounceFloorMs { get; set; } = new RangeNode<int>(50, 0, 1000);
 }
