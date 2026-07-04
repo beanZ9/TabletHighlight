@@ -17,6 +17,7 @@ using System.Linq;
 using System.Numerics;
 using System.Reflection;
 using System.Threading.Tasks;
+using ExileCore2.PoEMemory;
 using RectangleF = ExileCore2.Shared.RectangleF;
 
 
@@ -24,6 +25,9 @@ namespace TabletHighlight;
 
 public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
     internal static TabletHighlight Instance;
+    private static readonly int[] FragmentsStashSubTabsRootPath = { 1, 0, 0, 0, 1 };
+    private static readonly int[] FragmentsStashVisibleItemsPath = { 0, 0 };
+    private const int FragmentsStashSubTabCount = 6;
     private static bool _isTabletGroupEditorTab = true;
     private IngameState InGameState => GameController.IngameState;
 
@@ -62,7 +66,7 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
         if (string.IsNullOrEmpty(Settings.DebugSettings.BatchSize.Value)) Settings.DebugSettings.BatchSize.Value = "144";
 
         if (Settings.FirstUse) {
-            // Settings.TabletGroups = TabletHighlightGui.CreateDefaults();
+            Settings.TabletGroups = TabletHighlightGui.CreateDefaults();
             Settings.FirstUse.Value = false;
         }
         
@@ -157,14 +161,14 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
 
         // Read stash items
         List<Task<NormalInventoryItem>> fetchStashTasks = new List<Task<NormalInventoryItem>>();
-        if (_stashPanel.IsVisible && _stashPanel.VisibleStash != null && _stashPanel.VisibleStash.VisibleInventoryItems?.Count > 0) {
-            foreach (var item in _stashPanel.VisibleStash.VisibleInventoryItems) {
+        if (_stashPanel.IsVisible && _stashPanel.VisibleStash != null) {
+            foreach (var item in GetVisibleStashItems(_stashPanel)) {
                 if (_pendingStashItems.Count == 0) {
                     fetchStashTasks.Add(Task.Run(() => FetchItem(item, item.GetHashCode())));
                 }
             }
         } else if (_stashPanelGuild.IsVisible && _stashPanelGuild != null) {
-            foreach (var item in _stashPanelGuild.VisibleStash.VisibleInventoryItems) {
+            foreach (var item in GetVisibleStashItems(_stashPanelGuild)) {
                 if (_pendingStashItems.Count == 0) {
                     fetchStashTasks.Add(Task.Run(() => FetchItem(item, item.GetHashCode())));
                 }
@@ -215,6 +219,86 @@ public class TabletHighlight : BaseSettingsPlugin<TabletHighlightSettings> {
         }
         await Task.Delay(40);
         return true;
+    }
+
+    private static IEnumerable<NormalInventoryItem> GetVisibleStashItems(StashElement stashPanel) {
+        if (stashPanel?.VisibleStash == null) yield break;
+
+        // temporary workaround for fragments tab until it's mapped correctly in core
+        if (stashPanel.VisibleStash.InvType == InventoryType.BreachStash) {
+            foreach (var item in GetVisibleFragmentsStashItems(stashPanel)) yield return item;
+            yield break;
+        }
+
+        var visibleItems = stashPanel.VisibleStash.VisibleInventoryItems;
+        if (visibleItems == null) yield break;
+
+        foreach (var item in visibleItems) {
+            if (item != null) yield return item;
+        }
+    }
+
+    private static IEnumerable<NormalInventoryItem> GetVisibleFragmentsStashItems(StashElement stashPanel) {
+        var subTabsRoot = TryGetChildByPath(stashPanel.StashInventoryPanel, FragmentsStashSubTabsRootPath);
+        if (subTabsRoot == null) yield break;
+
+        for (var i = 0; i < FragmentsStashSubTabCount; i++) {
+            var subTab = TryGetChildAt(subTabsRoot, i);
+            if (subTab?.IsVisible != true) continue;
+
+            var itemsContainer = TryGetChildByPath(subTab, FragmentsStashVisibleItemsPath);
+            if (itemsContainer == null) yield break;
+
+            IEnumerable<Element> children;
+            try {
+                children = itemsContainer.Children ?? [];
+            } catch {
+                yield break;
+            }
+
+            foreach (var child in children) {
+                NormalInventoryItem item;
+                try {
+                    if (child is not { Address: not 0, IsVisible: true }) continue;
+                    var entity = child.Entity;
+                    if (entity == null || !entity.IsValid || !entity.HasComponent<RenderItem>()) continue;
+                    item = child.AsObject<NormalInventoryItem>();
+                    if (item?.Item == null || item.Item.Address == 0 || !item.Item.IsValid) continue;
+                } catch {
+                    continue;
+                }
+
+                yield return item;
+            }
+
+            yield break;
+        }
+    }
+
+    private static Element TryGetChildByPath(Element root, IReadOnlyList<int> path) {
+        var current = root;
+        foreach (var index in path) {
+            current = TryGetChildAt(current, index);
+            if (current == null) return null;
+        }
+
+        return current;
+    }
+
+    private static Element TryGetChildAt(Element element, int index) {
+        if (element == null || element.Address == 0 || index < 0) return null;
+
+        try {
+            var i = 0;
+            foreach (var child in element.Children) {
+                if (i == index) return child;
+                i++;
+            }
+        } catch {
+            return null;
+        }
+
+        return null;
     }
 
     private ServerInventory.InventSlotItem FetchItem(ServerInventory.InventSlotItem item, int itemHash) {
