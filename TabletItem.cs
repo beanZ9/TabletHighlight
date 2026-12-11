@@ -50,6 +50,11 @@ namespace TabletHighlight
         internal void Process() {
             if (Processed) return;
 
+            if (_mods == null) {
+                Processed = true;
+                return;
+            }
+
             _explicitModCount = _mods.ExplicitMods.Count;
             _rarity = _mods.ItemRarity;
 

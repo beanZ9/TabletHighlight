@@ -7,7 +7,6 @@ using ExileCore2.PoEMemory.Models;
 using ExileCore2.Shared;
 using ExileCore2.Shared.Enums;
 using ExileCore2.Shared.Helpers;
-using ImGuiNET;
 using System;
 using System.Collections.Generic;
 using System.Data;

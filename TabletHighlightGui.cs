@@ -1,6 +1,5 @@
 ﻿using ExileCore2.PoEMemory.Components;
 using ExileCore2.Shared.Helpers;
-using ImGuiNET;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -28,7 +27,7 @@ namespace TabletHighlight {
             #region Readme Panel
             
             if (ImGui.CollapsingHeader($"Information")) {
-                ImGui.BeginChild($"readme", Vector2.Zero, ImGuiChildFlags.Border | ImGuiChildFlags.AutoResizeY);
+                ImGui.BeginChild($"readme", Vector2.Zero, ImGuiChildFlags.Borders | ImGuiChildFlags.AutoResizeY);
                 ImGui.TextColored(new Vector4(0.9f, 0.9f, 0.1f, 1.0f), "[RULES]\n");
                 ImGui.Spacing();
                 ImGui.Text("Each group..");
@@ -90,7 +89,7 @@ namespace TabletHighlight {
 
                         ImGui.Spacing();
                         ImGui.Text("General");
-                        ImGui.BeginChild($"tabletGroupGeneral##{index}", Vector2.Zero, ImGuiChildFlags.Border | ImGuiChildFlags.AutoResizeY);
+                        ImGui.BeginChild($"tabletGroupGeneral##{index}", Vector2.Zero, ImGuiChildFlags.Borders | ImGuiChildFlags.AutoResizeY);
 
                         var color = group.Color.ToImguiVec4();
                         if (ImGui.ColorButton($"framecolor##{index}", color)) {
@@ -98,7 +97,7 @@ namespace TabletHighlight {
                             ImGui.OpenPopup($"edit_framecolor##{index}");
                         }
                         if (ImGui.BeginPopup($"edit_framecolor##{index}", ImGuiWindowFlags.AlwaysAutoResize)) {
-                            ImGui.ColorPicker4($"##framecolor_picker{index}", ref color, ImGuiColorEditFlags.AlphaBar | ImGuiColorEditFlags.AlphaPreview);
+                            ImGui.ColorPicker4($"##framecolor_picker{index}", ref color, ImGuiColorEditFlags.AlphaBar);
                             ImGui.EndPopup();
                         }
                         group.Color = color.ToColor();
@@ -118,7 +117,7 @@ namespace TabletHighlight {
 
                         ImGui.Spacing();
                         ImGui.Text("Matching");
-                        ImGui.BeginChild($"tabletGroupMatching##{index}", Vector2.Zero, ImGuiChildFlags.Border | ImGuiChildFlags.AutoResizeY);
+                        ImGui.BeginChild($"tabletGroupMatching##{index}", Vector2.Zero, ImGuiChildFlags.Borders | ImGuiChildFlags.AutoResizeY);
                         ImGui.SetNextItemWidth(NumberFieldWidth);
                         ImGui.InputInt("Min Mods", ref group.minMods);
                         ImGui.SameLine();
@@ -131,7 +130,7 @@ namespace TabletHighlight {
 
                         ImGui.Spacing();
                         ImGui.Text("Mod Groups");
-                        ImGui.BeginChild($"tabletGroupModGroups##{index}", Vector2.Zero, ImGuiChildFlags.Border | ImGuiChildFlags.AutoResizeY);
+                        ImGui.BeginChild($"tabletGroupModGroups##{index}", Vector2.Zero, ImGuiChildFlags.Borders | ImGuiChildFlags.AutoResizeY);
                         DrawModGroups(group, index);
                         ImGui.EndChild();
 
@@ -206,7 +205,7 @@ namespace TabletHighlight {
                 var modGroup = group.TabletModGroups[index];
                 ImGui.PushID($"modgroup##{index}");
                 ImGui.InputText($"##modgroup##{index}", ref modGroup.name, NameMaxLength);
-                ImGui.BeginChild($"modgroups##{index}", Vector2.Zero, ImGuiChildFlags.Border | ImGuiChildFlags.AutoResizeY);
+                ImGui.BeginChild($"modgroups##{index}", Vector2.Zero, ImGuiChildFlags.Borders | ImGuiChildFlags.AutoResizeY);
                 ImGui.SetNextItemWidth(NumberFieldWidth);
                 ImGui.InputInt("Minimum Count", ref modGroup.minCount);
                 if (modGroup.minCount > modGroup.Mods.Count)  modGroup.minCount = modGroup.Mods.Count;
@@ -335,7 +334,7 @@ namespace TabletHighlight {
                 }
                 ImGui.Text("Tablet Mods (Hover for translation)");
                 ImGui.Spacing();
-                ImGui.BeginChild("inspector_mods", Vector2.Zero, ImGuiChildFlags.Border | ImGuiChildFlags.AutoResizeY);
+                ImGui.BeginChild("inspector_mods", Vector2.Zero, ImGuiChildFlags.Borders | ImGuiChildFlags.AutoResizeY);
                 for (int i = 0; i < modC.ItemMods.Count; i++) {
                     var mod = modC.ItemMods[i];
                     var add = _inspectSelectedMods[i];
